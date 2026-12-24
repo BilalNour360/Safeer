@@ -1,0 +1,49 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isTeacher() {
+      return isSignedIn() && userDoc().role == 'teacher';
+    }
+
+    function ownsStudent(studentId) {
+      return isSignedIn() && userDoc().studentId == studentId;
+    }
+
+    // Users: a person can read only their own profile; only teachers read/write others.
+    match /users/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isTeacher());
+      allow write: if isTeacher();
+    }
+
+    match /safeer_students/{studentId} {
+      // Teacher: full control
+      allow read, write: if isTeacher();
+
+      // Student / parent: read only their own record
+      allow read: if ownsStudent(studentId);
+
+      // Student / parent: may update ONLY chat, requested plan and artwork
+      allow update: if ownsStudent(studentId)
+        && request.resource.data.diff(resource.data).affectedKeys()
+           .hasOnly(['chatMessages', 'requestedPlan', 'artwork'])
+        // keep artwork small so nobody fills the database
+        && (!('artwork' in request.resource.data) || request.resource.data.artwork.size() < 500000)
+        // keep chat bounded
+        && request.resource.data.chatMessages.size() < 500;
+    }
+
+    // Everything else is closed
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
