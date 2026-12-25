@@ -536,8 +536,6 @@
         if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
         db = firebase.firestore();
         auth = firebase.auth();
-        document.getElementById('cloudStatusBadge').innerText = '🟢 Live Cloud (Secured)';
-
         auth.onAuthStateChanged(async (user) => {
           const roleSelect = document.getElementById('roleSelect');
           if (!user) {
