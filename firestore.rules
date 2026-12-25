@@ -1,0 +1,56 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Teacher = a real (non-anonymous) account that has a /users doc with role "teacher".
+    // Only you can create that doc, from the Firebase console.
+    function isTeacher() {
+      return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider != 'anonymous'
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'teacher';
+    }
+
+    // Users: nobody can write from the app. Each person may read only their own doc.
+    match /users/{uid} {
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    match /safeer_students/{studentId} {
+      // Teacher: full control
+      allow read, write: if isTeacher();
+
+      // Student: may create and read ONLY their own record (doc id = their uid)
+      allow read: if isSignedIn() && request.auth.uid == studentId;
+      allow create: if isSignedIn() && request.auth.uid == studentId
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.unlockedLevel == 1
+        && request.resource.data.chatMessages.size() == 0;
+
+      // Student: may update ONLY chat, requested plan and artwork
+      allow update: if isSignedIn() && request.auth.uid == studentId
+        && request.resource.data.diff(resource.data).affectedKeys()
+           .hasOnly(['chatMessages', 'requestedPlan', 'artwork'])
+        && (!('artwork' in request.resource.data) || request.resource.data.artwork.size() < 500000)
+        && request.resource.data.chatMessages.size() < 500;
+    }
+
+
+    // Live classroom signalling rooms (created and deleted by the app itself).
+    // The room id is a 6-character code shared only between teacher and student.
+    match /safeer_calls/{roomId} {
+      allow get, create, update, delete: if isSignedIn();
+      allow list: if false;
+    }
+
+    // Everything else is closed
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
